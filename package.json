@@ -8,9 +8,13 @@
     "db:migrate": "pnpm --filter @tunareader/db db:migrate",
     "admin:invite": "tsx --env-file=.env scripts/admin-invite.ts",
     "sidecar:dev": "cd sidecar/py && ./scripts/dev.sh",
+    "server:dev": "pnpm --filter @tunareader/server dev",
+    "web:dev": "pnpm --filter @tunareader/web dev",
+    "dev:all": "concurrently -n sidecar,server,web -c blue,green,magenta --kill-others-on-fail \"pnpm sidecar:dev\" \"pnpm server:dev\" \"pnpm web:dev\"",
     "build:prod": "bash scripts/build-prod.sh"
   },
   "devDependencies": {
+    "concurrently": "^9.0.0",
     "typescript": "^5.5.0",
     "tsx": "^4.19.0"
   },

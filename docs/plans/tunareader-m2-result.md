@@ -2,41 +2,53 @@
 
 > Developer: claude
 > Branch: N/A
-> Date: 2026-04-23 10:12
-> Plan Revision: 0
+> Date: 2026-04-23 10:35
+> Plan Revision: 2
 
 ---
 
 ## Summary
 
-13개 테스트 파일, 47개 테스트 전부 통과.
+49건 모두 통과.
 
-Verification results:
-```
+---
+
+Verification results for Task 04 (Rework R7):
+
 ✅ `pnpm --filter @tunareader/server typecheck` — exit 0
-✅ `pnpm --filter @tunareader/server exec vitest run src/chunking/__tests__/chunker.spec.ts` — 5 passed (신규 테스트 포함)
-✅ `pnpm --filter @tunareader/server exec vitest run` — 47 passed (13 files)
-```
+✅ `pnpm --filter @tunareader/server test` — 49 passed (기존 48 + 신규 회귀 테스트 1)
+  - `chunker.spec.ts` 7건 포함 (`단일 긴 문단, overlapTokens=0 시 text 불변식` 신규)
 
-**수정 내용 요약:**
+---
 
-- `charSplit()` 반환 타입을 `string[]` → `{ part: string; offset: number }[]`로 변경. 각 part가 원본 텍스트 내 시작 위치(`offset`)를 함께 반환.
-- 호출부(line 143)에서 `pushChunk(..., localOffset + r.offset)` 로 변경. 같은 문단에서 나온 청크들이 `mdOffsetStart` 값이 순차적으로 증가하여 블록 매핑이 정확해짐.
-- `chunker.spec.ts`에 회귀 방지 케이스 추가: 단일 긴 문단이 여러 chunk로 분할될 때 `mdOffsetStart`가 단조 증가함을 검증.
+## 수정 내용
+
+**`apps/server/src/chunking/markdown-chunker.ts`**:
+
+- `charSplit()` 반환 타입 `{ part: string; offset: number }[]` → `{ start: number; end: number }[]` 로 변경 — trim 제거, raw 오프셋 그대로 반환
+- `splitSection()` char-split 루프에서 `r.offset + r.part.length` 대신 `r.start` / `r.end` 직접 사용 → `pushChunkSlice(chunkStart, paraStart + r.end)`
+
+**`apps/server/src/chunking/__tests__/chunker.spec.ts`**:
+- `'단일 긴 문단, overlapTokens=0 시 chunk.text === markdown.slice(mdOffsetStart, mdOffsetEnd)'` 테스트 추가
 
 ## Subtask Results
 
-### 1. 13개 테스트 파일, 47개 테스트 전부 통과.
+### 1. 49건 모두 통과.
 
-Verification results:
-```
+---
+
+Verification results for Task 04 (Rework R7):
+
 ✅ `pnpm --filter @tunareader/server typecheck` — exit 0
-✅ `pnpm --filter @tunareader/server exec vitest run src/chunking/__tests__/chunker.spec.ts` — 5 passed (신규 테스트 포함)
-✅ `pnpm --filter @tunareader/server exec vitest run` — 47 passed (13 files)
-```
+✅ `pnpm --filter @tunareader/server test` — 49 passed (기존 48 + 신규 회귀 테스트 1)
+  - `chunker.spec.ts` 7건 포함 (`단일 긴 문단, overlapTokens=0 시 text 불변식` 신규)
 
-**수정 내용 요약:**
+---
 
-- `charSplit()` 반환 타입을 `string[]` → `{ part: string; offset: number }[]`로 변경. 각 part가 원본 텍스트 내 시작 위치(`offset`)를 함께 반환.
-- 호출부(line 143)에서 `pushChunk(..., localOffset + r.offset)` 로
+## 수정 내용
+
+**`apps/server/src/chunking/markdown-chunker.ts`**:
+
+- `charSplit()` 반환 타입 `{ part: string; offset: number }[]` → `{ start: number; end: number }[]` 로 변경 — trim 제거, raw 오프셋 그대로 반환
+- `splitSection()` char-split 루프에서 `r
 

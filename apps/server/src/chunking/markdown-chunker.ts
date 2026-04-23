@@ -68,10 +68,12 @@ function splitSections(markdown: string): Array<{ text: string; path: string; st
   return sections;
 }
 
-function charSplit(text: string, maxChars: number): { part: string; offset: number }[] {
+// 원문 기준 start/end 범위를 반환 — trim 없이 raw 오프셋 그대로 유지
+function charSplit(text: string, maxChars: number): { start: number; end: number }[] {
   const max = Math.max(maxChars, 1);
-  if (text.length <= max) return text.trim() ? [{ part: text.trim(), offset: 0 }] : [];
-  const result: { part: string; offset: number }[] = [];
+  if (!text.trim()) return [];
+  if (text.length <= max) return [{ start: 0, end: text.length }];
+  const result: { start: number; end: number }[] = [];
   let start = 0;
   while (start < text.length) {
     let end = Math.min(start + max, text.length);
@@ -79,14 +81,13 @@ function charSplit(text: string, maxChars: number): { part: string; offset: numb
       const lastSpace = text.lastIndexOf(' ', end);
       if (lastSpace > start) end = lastSpace;
     }
-    const part = text.slice(start, end).trim();
-    if (part) result.push({ part, offset: start });
+    if (text.slice(start, end).trim()) result.push({ start, end });
     start = end;
   }
   return result;
 }
 
-// 섹션을 target 토큰 수 기준으로 청크 분할 (문자 기반 슬라이싱 + 오버랩)
+// 섹션을 target 토큰 수 기준으로 청크 분할 (원문 연속 슬라이스 + 슬라이딩 윈도우 오버랩)
 async function splitSection(
   section: { text: string; path: string; start: number; end: number },
   blocks: BlockRef[],
@@ -101,21 +102,27 @@ async function splitSection(
 
   const paragraphs = section.text.split(/\n\n+/);
   const chunks: ChunkResult[] = [];
-  let batch = '';
-  let batchStartInSection = 0;
+  // batchStart/batchEnd: section.text 기준 오프셋 — text = section.text.slice(start, end) 불변식 유지
+  let batchStart = 0;
+  let batchEnd = 0;
+  let batchTc = 0;
   let localOffset = 0;
 
-  const getOverlapPrefix = (): string => {
-    if (!opts.overlapTokens || chunks.length === 0) return '';
-    const prev = chunks[chunks.length - 1].text;
+  // 이전 청크 끝에서 overlapTokens * 4자 앞으로 돌아간 section.text 오프셋
+  const computeOverlapStart = (): number => {
+    if (!opts.overlapTokens || chunks.length === 0) return batchEnd;
+    const prev = chunks[chunks.length - 1];
     const approxChars = opts.overlapTokens * 4;
-    return approxChars >= prev.length ? prev : prev.slice(prev.length - approxChars);
+    const prevEndInSection = prev.mdOffsetEnd - section.start;
+    return Math.max(prev.mdOffsetStart - section.start, prevEndInSection - approxChars);
   };
 
-  const pushChunk = async (text: string, startInSection: number) => {
+  // section.text.slice(start, end)를 한 청크로 push — text === markdown.slice(absStart, absEnd) 보장
+  const pushChunkSlice = async (start: number, end: number) => {
+    const text = section.text.slice(start, end);
     if (!text.trim()) return;
     const tc = await opts.tokenize(text);
-    const absStart = section.start + startInSection;
+    const absStart = section.start + start;
     chunks.push(
       makeChunk(
         { text, path: section.path, start: absStart, end: absStart + text.length },
@@ -127,31 +134,41 @@ async function splitSection(
   };
 
   for (const para of paragraphs) {
-    const nextBatch = batch ? `${batch}\n\n${para}` : para;
-    const tc = await opts.tokenize(nextBatch);
+    const paraStart = localOffset;
+    const paraEnd = localOffset + para.length;
+    const candidateTc = await opts.tokenize(section.text.slice(batchStart, paraEnd));
 
-    if (tc > opts.targetTokens && batch) {
-      await pushChunk(batch, batchStartInSection);
-      const overlap = getOverlapPrefix();
-      batchStartInSection = localOffset;
-      batch = overlap ? `${overlap}\n\n${para}` : para;
-    } else if (tc > opts.targetTokens) {
-      // single paragraph too large: split by characters
+    if (candidateTc > opts.targetTokens && batchTc > 0) {
+      // 현재 배치가 꽉 참 → push 후 오버랩 구간부터 새 배치 시작
+      await pushChunkSlice(batchStart, batchEnd);
+      batchStart = computeOverlapStart();
+      batchEnd = paraEnd;
+      batchTc = await opts.tokenize(section.text.slice(batchStart, batchEnd));
+    } else if (candidateTc > opts.targetTokens) {
+      // 단일 문단이 너무 큼 → 문자 기반 분할
       const paraTokens = await opts.tokenize(para);
       const charsPerToken = para.length / Math.max(paraTokens, 1);
       const maxChars = Math.floor(opts.targetTokens * charsPerToken);
       for (const r of charSplit(para, maxChars)) {
-        const overlap = getOverlapPrefix();
-        await pushChunk(overlap ? `${overlap}\n\n${r.part}` : r.part, localOffset + r.offset);
+        // 첫 청크가 아니면 이전 청크 끝에서 오버랩 구간까지 소급 — 원문 연속 슬라이스
+        const chunkStart =
+          chunks.length > 0 && opts.overlapTokens > 0
+            ? computeOverlapStart()
+            : paraStart + r.start;
+        await pushChunkSlice(chunkStart, paraStart + r.end);
       }
-      batchStartInSection = localOffset + para.length + 2;
-      batch = '';
+      batchStart = paraEnd + 2;
+      batchEnd = paraEnd + 2;
+      batchTc = 0;
     } else {
-      batch = nextBatch;
+      batchEnd = paraEnd;
+      batchTc = candidateTc;
     }
+
     localOffset += para.length + 2;
   }
-  await pushChunk(batch, batchStartInSection);
+
+  await pushChunkSlice(batchStart, batchEnd);
 
   return chunks.length > 0 ? chunks : [makeChunk(section, blocks, chunkOffset, tokenCount)];
 }

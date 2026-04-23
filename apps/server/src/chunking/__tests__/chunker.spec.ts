@@ -49,4 +49,24 @@ describe('chunkMarkdown', () => {
       expect(chunks[i].mdOffsetStart).toBeGreaterThan(chunks[i - 1].mdOffsetStart);
     }
   });
+
+  it('overlapTokens > 0 시 각 chunk.text === markdown.slice(mdOffsetStart, mdOffsetEnd)', async () => {
+    const paragraphs = Array.from({ length: 8 }, (_, i) => `word${i}a word${i}b word${i}c word${i}d word${i}e`);
+    const md = '# Section\n\n' + paragraphs.join('\n\n');
+    const chunks = await chunkMarkdown(md, [], { targetTokens: 10, overlapTokens: 3, tokenize: mockTokenize });
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.text).toBe(md.slice(chunk.mdOffsetStart, chunk.mdOffsetEnd));
+    }
+  });
+
+  it('단일 긴 문단, overlapTokens=0 시 chunk.text === markdown.slice(mdOffsetStart, mdOffsetEnd)', async () => {
+    const longPara = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ');
+    const md = `# Section\n\n${longPara}`;
+    const chunks = await chunkMarkdown(md, [], { targetTokens: 5, overlapTokens: 0, tokenize: mockTokenize });
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.text).toBe(md.slice(chunk.mdOffsetStart, chunk.mdOffsetEnd));
+    }
+  });
 });
