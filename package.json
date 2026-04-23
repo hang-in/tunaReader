@@ -1,0 +1,18 @@
+{
+  "private": true,
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @tunareader/db db:generate",
+    "db:migrate": "pnpm --filter @tunareader/db db:migrate",
+    "admin:invite": "tsx --env-file=.env scripts/admin-invite.ts",
+    "sidecar:dev": "cd sidecar/py && ./scripts/dev.sh",
+    "build:prod": "bash scripts/build-prod.sh"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "tsx": "^4.19.0"
+  },
+  "packageManager": "pnpm@9.12.0"
+}

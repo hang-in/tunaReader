@@ -1,0 +1,14 @@
+tunareader.example.com {
+    root * /opt/tunareader/apps/web/dist
+    try_files {path} /index.html
+    file_server
+
+    @api path /api/*
+    handle @api {
+        reverse_proxy 127.0.0.1:3001
+    }
+
+    request_body {
+        max_size 60MB
+    }
+}

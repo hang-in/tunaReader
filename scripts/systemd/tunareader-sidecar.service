@@ -1,0 +1,23 @@
+[Unit]
+Description=tunaReader Python sidecar
+After=network.target
+
+[Service]
+Type=simple
+User=tunareader
+Group=tunareader
+WorkingDirectory=/opt/tunareader/sidecar/py
+EnvironmentFile=/etc/tunareader/tunareader.env
+ExecStart=/opt/tunareader/sidecar/py/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001
+Restart=on-failure
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

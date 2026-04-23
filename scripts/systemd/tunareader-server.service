@@ -1,0 +1,26 @@
+[Unit]
+Description=tunaReader API server
+After=network.target
+Wants=tunareader-sidecar.service
+
+[Service]
+Type=simple
+User=tunareader
+Group=tunareader
+WorkingDirectory=/opt/tunareader
+EnvironmentFile=/etc/tunareader/tunareader.env
+ExecStart=/usr/bin/node apps/server/dist/index.js
+Restart=on-failure
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/tunareader/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

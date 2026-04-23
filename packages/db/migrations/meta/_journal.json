@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1776855264917,
+      "tag": "0000_lovely_galactus",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1776898065505,
+      "tag": "0001_even_nico_minoru",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1776903062207,
+      "tag": "0002_sparkling_tinkerer",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1776903500000,
+      "tag": "0003_m2_vec_fts",
+      "breakpoints": true
+    }
+  ]
+}
