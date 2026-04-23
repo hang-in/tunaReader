@@ -1,4 +1,5 @@
 import { createWriteStream, createReadStream, unlinkSync, mkdirSync } from 'node:fs';
+import { rm, unlink, readdir, rmdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -98,4 +99,32 @@ export function getReadStream(storedPath: string): NodeJS.ReadableStream {
     throw new DocumentStorageError('Path traversal detected', 'FS_ERROR');
   }
   return createReadStream(safePath);
+}
+
+export async function removeDocumentDir(userId: string, docId: string): Promise<void> {
+  const targetDir = resolve(join(env.DATA_DIR, 'pdfs', userId, docId));
+  const dataRoot = resolve(env.DATA_DIR);
+  if (!targetDir.startsWith(dataRoot + '/') && targetDir !== dataRoot) {
+    throw new Error(`path traversal: ${targetDir}`);
+  }
+  await rm(targetDir, { recursive: true, force: true });
+}
+
+export async function removeStoredFile(absolutePath: string): Promise<void> {
+  const dataRoot = resolve(env.DATA_DIR);
+  const resolved = resolve(absolutePath);
+  if (!resolved.startsWith(dataRoot + '/')) throw new Error(`path traversal: ${resolved}`);
+  await unlink(resolved);
+}
+
+export async function removeDocumentDirIfEmpty(userId: string, docId: string): Promise<void> {
+  const dir = resolve(join(env.DATA_DIR, 'pdfs', userId, docId));
+  const dataRoot = resolve(env.DATA_DIR);
+  if (!dir.startsWith(dataRoot + '/')) return;
+  try {
+    const entries = await readdir(dir);
+    if (entries.length === 0) await rmdir(dir);
+  } catch {
+    // ENOENT or similar — ignore
+  }
 }

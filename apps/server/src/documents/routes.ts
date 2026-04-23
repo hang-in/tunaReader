@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { requireAuth } from '../auth/middleware.js';
-import { createDocument, listDocuments, getDocument } from './service.js';
+import { createDocument, listDocuments, getDocument, deleteDocument, DocumentDuplicateError } from './service.js';
 import { DocumentStorageError, getReadStream } from './storage.js';
 import { MAX_UPLOAD_BYTES } from '@tunareader/shared';
 import { stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { logger } from '../logger.js';
 import { db } from '../db.js';
 import { enqueueParseJob } from '../jobs/queue.js';
@@ -56,6 +57,19 @@ documentsRoutes.post('/', async (c) => {
       201,
     );
   } catch (err) {
+    if (err instanceof DocumentDuplicateError) {
+      return c.json(
+        {
+          error: 'duplicate',
+          existing: {
+            id: err.existing.id,
+            originalFilename: err.existing.originalFilename,
+            createdAt: err.existing.createdAt,
+          },
+        },
+        409,
+      );
+    }
     if (err instanceof DocumentStorageError) {
       if (err.code === 'TOO_LARGE') return c.json({ error: 'file_too_large' }, 413);
       if (err.code === 'INVALID_PDF') return c.json({ error: 'invalid_pdf' }, 400);
@@ -80,6 +94,14 @@ documentsRoutes.get('/:id', (c) => {
   return c.json(doc);
 });
 
+documentsRoutes.delete('/:id', async (c) => {
+  const user = c.get('user' as never) as { id: string };
+  const id = c.req.param('id');
+  const result = await deleteDocument(user.id, id);
+  if (!result.deleted) return c.json({ error: 'not_found' }, 404);
+  return c.body(null, 204);
+});
+
 documentsRoutes.get('/:id/original', async (c) => {
   const user = c.get('user' as never) as { id: string };
   const doc = getDocument(user.id, c.req.param('id'));
@@ -88,9 +110,10 @@ documentsRoutes.get('/:id/original', async (c) => {
   try {
     const fileStats = await stat(doc.storedPath);
     const stream = getReadStream(doc.storedPath);
+    const webStream = Readable.toWeb(stream as Readable) as ReadableStream;
     const encoded = encodeURIComponent(doc.originalFilename);
 
-    return new Response(stream as unknown as ReadableStream, {
+    return new Response(webStream, {
       headers: {
         'content-type': 'application/pdf',
         'content-length': String(fileStats.size),

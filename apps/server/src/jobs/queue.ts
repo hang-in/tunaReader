@@ -146,3 +146,13 @@ export function updateDocumentStatus(
 ): void {
   db.update(documents).set({ status }).where(eq(documents.id, documentId)).run();
 }
+
+export function cancelParseJobsForDocument(db: Db, documentId: string): number {
+  const result = db.raw
+    .prepare(
+      `UPDATE parse_jobs SET status = 'canceled', finished_at = ?
+       WHERE document_id = ? AND status IN ('queued', 'processing')`,
+    )
+    .run(Date.now(), documentId);
+  return result.changes;
+}

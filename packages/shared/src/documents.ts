@@ -21,3 +21,13 @@ export const DocumentListResponse = z.object({
 
 export type Document = z.infer<typeof DocumentSchema>;
 export type DocumentListResponse = z.infer<typeof DocumentListResponse>;
+
+export const DuplicateResponse = z.object({
+  error: z.literal('duplicate'),
+  existing: z.object({
+    id: z.string(),
+    originalFilename: z.string(),
+    createdAt: z.number().int(),
+  }),
+});
+export type DuplicateResponse = z.infer<typeof DuplicateResponse>;

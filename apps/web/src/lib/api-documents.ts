@@ -1,5 +1,13 @@
 import { apiFetch, ApiError } from './api';
 
+export class UploadDuplicateError extends Error {
+  constructor(
+    public existing: { id: string; originalFilename: string; createdAt: number },
+  ) {
+    super('duplicate');
+  }
+}
+
 export interface Document {
   id: string;
   userId: string;
@@ -24,6 +32,12 @@ export async function uploadDocument(file: File): Promise<Document> {
     body: fd,
     credentials: 'include',
   });
+  if (res.status === 409) {
+    const body = await res.json().catch(() => ({})) as { error?: string; existing?: { id: string; originalFilename: string; createdAt: number } };
+    if (body?.error === 'duplicate' && body.existing?.id) {
+      throw new UploadDuplicateError(body.existing);
+    }
+  }
   if (!res.ok) {
     let code: string | undefined;
     try {
@@ -35,6 +49,12 @@ export async function uploadDocument(file: File): Promise<Document> {
     throw new ApiError(code ?? 'upload_failed', res.status, code);
   }
   return res.json() as Promise<Document>;
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  const res = await fetch(`/api/documents/${id}`, { method: 'DELETE', credentials: 'include' });
+  if (res.status === 404) throw new Error('not_found');
+  if (!res.ok) throw new Error(`delete_failed_${res.status}`);
 }
 
 export async function listDocuments(cursor?: string): Promise<DocumentListResponse> {

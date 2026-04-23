@@ -1,9 +1,24 @@
 import { db } from '../db.js';
-import { documents } from '@tunareader/db';
+import { documents, deleteVectorsByDoc, deleteFtsByDoc } from '@tunareader/db';
 import { eq, and, lt, desc, or } from 'drizzle-orm';
 import { unlinkSync } from 'node:fs';
-import { saveUploadedFile, DocumentStorageError } from './storage.js';
+import { saveUploadedFile, removeDocumentDir, removeStoredFile, removeDocumentDirIfEmpty, DocumentStorageError } from './storage.js';
+import { cancelParseJobsForDocument } from '../jobs/queue.js';
+import { cancelEmbedJobsForDocument } from '../jobs/embed-queue.js';
+import { logger } from '../logger.js';
 import { MAX_UPLOAD_BYTES } from '@tunareader/shared';
+
+export interface ExistingDocumentInfo {
+  id: string;
+  originalFilename: string;
+  createdAt: number;
+}
+
+export class DocumentDuplicateError extends Error {
+  constructor(public existing: ExistingDocumentInfo) {
+    super('duplicate');
+  }
+}
 
 export interface DocumentRecord {
   id: string;
@@ -16,6 +31,19 @@ export interface DocumentRecord {
   createdAt: number;
 }
 
+export function findDocumentBySha256(userId: string, sha256: string): ExistingDocumentInfo | null {
+  const row = db
+    .select({
+      id: documents.id,
+      originalFilename: documents.originalFilename,
+      createdAt: documents.createdAt,
+    })
+    .from(documents)
+    .where(and(eq(documents.userId, userId), eq(documents.sha256, sha256)))
+    .get();
+  return row ?? null;
+}
+
 export async function createDocument(
   userId: string,
   filename: string,
@@ -26,6 +54,15 @@ export async function createDocument(
     source,
     MAX_UPLOAD_BYTES,
   );
+
+  const existing = findDocumentBySha256(userId, sha256);
+  if (existing) {
+    await removeStoredFile(storedPath).catch((err) =>
+      logger.warn({ err, storedPath }, 'failed to cleanup duplicate upload file'),
+    );
+    await removeDocumentDirIfEmpty(userId, docId).catch(() => {});
+    throw new DocumentDuplicateError(existing);
+  }
 
   try {
     const doc = db
@@ -117,4 +154,25 @@ export function getDocument(userId: string, docId: string): DocumentRecord | nul
 export function getDocumentById(docId: string): DocumentRecord | null {
   const row = db.select().from(documents).where(eq(documents.id, docId)).get();
   return (row as DocumentRecord) ?? null;
+}
+
+export async function deleteDocument(userId: string, docId: string): Promise<{ deleted: boolean }> {
+  const doc = getDocument(userId, docId);
+  if (!doc) return { deleted: false };
+
+  cancelParseJobsForDocument(db, docId);
+  cancelEmbedJobsForDocument(db, docId);
+
+  deleteVectorsByDoc(db.raw, docId);
+  deleteFtsByDoc(db.raw, docId);
+
+  db.delete(documents).where(and(eq(documents.id, docId), eq(documents.userId, userId))).run();
+
+  try {
+    await removeDocumentDir(userId, docId);
+  } catch (err) {
+    logger.warn({ err, userId, docId }, 'failed to remove document directory');
+  }
+
+  return { deleted: true };
 }

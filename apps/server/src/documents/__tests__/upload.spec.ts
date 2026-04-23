@@ -120,6 +120,86 @@ describe('POST /api/documents', () => {
     expect(res.status).toBe(401);
   });
 
+  it('rejects duplicate upload with 409 and returns existing doc info', async () => {
+    const { nanoid } = await import('nanoid');
+    const { users } = await import('@tunareader/db');
+    const { buildSessionCookie, createSession } = await import('../../auth/session.js');
+    const { app } = await import('../../app.js');
+
+    const userId = nanoid(21);
+    testDb.insert(users).values({ id: userId, email: 'duptest@example.com', createdAt: Date.now() }).run();
+    const sessionId = createSession(userId, undefined, undefined);
+    const cookieValue = buildSessionCookie(sessionId).split(';')[0].split('=').slice(1).join('=');
+
+    const pdfFile = new File([PDF_HEADER], 'dup.pdf', { type: 'application/pdf' });
+
+    const req1 = new Request('http://localhost/api/documents', {
+      method: 'POST',
+      headers: { cookie: `tunareader_session=${cookieValue}` },
+      body: (() => { const fd = new FormData(); fd.append('file', pdfFile); return fd; })(),
+    });
+    const res1 = await app.fetch(req1);
+    expect(res1.status).toBe(201);
+    const body1 = await res1.json() as { id: string };
+    const firstId = body1.id;
+
+    const req2 = new Request('http://localhost/api/documents', {
+      method: 'POST',
+      headers: { cookie: `tunareader_session=${cookieValue}` },
+      body: (() => { const fd = new FormData(); fd.append('file', pdfFile); return fd; })(),
+    });
+    const res2 = await app.fetch(req2);
+    expect(res2.status).toBe(409);
+    const body2 = await res2.json() as { error: string; existing: { id: string } };
+    expect(body2.error).toBe('duplicate');
+    expect(body2.existing.id).toBe(firstId);
+
+    const { documents } = await import('@tunareader/db');
+    const sha256 = (await import('../../documents/service.js')).findDocumentBySha256(userId, body1.id);
+    const count = testDb.raw.prepare('SELECT COUNT(*) as c FROM documents WHERE user_id = ?').get(userId) as { c: number };
+    expect(count.c).toBe(1);
+  });
+
+  it('allows different users to upload the same file', async () => {
+    const { nanoid } = await import('nanoid');
+    const { users } = await import('@tunareader/db');
+    const { buildSessionCookie, createSession } = await import('../../auth/session.js');
+    const { app } = await import('../../app.js');
+
+    const userA = nanoid(21);
+    const userB = nanoid(21);
+    const now = Date.now();
+    testDb.insert(users).values([
+      { id: userA, email: 'dup_userA@example.com', createdAt: now },
+      { id: userB, email: 'dup_userB@example.com', createdAt: now },
+    ]).run();
+
+    const pdfFile = new File([PDF_HEADER], 'shared.pdf', { type: 'application/pdf' });
+
+    const sessionA = createSession(userA, undefined, undefined);
+    const cookieA = buildSessionCookie(sessionA).split(';')[0].split('=').slice(1).join('=');
+    const req1 = new Request('http://localhost/api/documents', {
+      method: 'POST',
+      headers: { cookie: `tunareader_session=${cookieA}` },
+      body: (() => { const fd = new FormData(); fd.append('file', pdfFile); return fd; })(),
+    });
+    const res1 = await app.fetch(req1);
+    expect(res1.status).toBe(201);
+
+    const sessionB = createSession(userB, undefined, undefined);
+    const cookieB = buildSessionCookie(sessionB).split(';')[0].split('=').slice(1).join('=');
+    const req2 = new Request('http://localhost/api/documents', {
+      method: 'POST',
+      headers: { cookie: `tunareader_session=${cookieB}` },
+      body: (() => { const fd = new FormData(); fd.append('file', pdfFile); return fd; })(),
+    });
+    const res2 = await app.fetch(req2);
+    expect(res2.status).toBe(201);
+
+    const count = testDb.raw.prepare('SELECT COUNT(*) as c FROM documents').get() as { c: number };
+    expect(count.c).toBe(2);
+  });
+
   it('returns 404 for another users document', async () => {
     const { nanoid } = await import('nanoid');
     const { users, documents } = await import('@tunareader/db');

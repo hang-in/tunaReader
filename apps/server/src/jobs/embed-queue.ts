@@ -92,6 +92,16 @@ export function reenqueueStuckEmbed(db: Db): number {
   return result.changes;
 }
 
+export function cancelEmbedJobsForDocument(db: Db, documentId: string): number {
+  const result = db.raw
+    .prepare(
+      `UPDATE embed_jobs SET status = 'canceled', finished_at = ?
+       WHERE document_id = ? AND status IN ('queued', 'processing')`,
+    )
+    .run(Date.now(), documentId);
+  return result.changes;
+}
+
 export function getLatestEmbedJob(
   db: Db,
   documentId: string,
